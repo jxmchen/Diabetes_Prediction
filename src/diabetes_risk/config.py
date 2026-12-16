@@ -9,7 +9,7 @@ DATA_DIR = PROJECT_ROOT / "data"
 RAW_DIR = DATA_DIR / "raw"
 RESULTS_DIR = DATA_DIR / "results"
 
-USER_AGENT = "diabetes-risk-analysis/0.1 (reproducible research; github.com/jxmchen)"
+USER_AGENT = "diabetes-risk-analysis/0.1 (reproducible research)"
 
 # OpenML dataset 37: the UCI Pima Indians Diabetes Database, the same 768 rows as
 # the Kaggle copy the 2020 notebook used. The MD5 matches OpenML's published
@@ -53,3 +53,7 @@ SEED = 2026
 OUTER_SPLITS = 5
 OUTER_REPEATS = 10
 INNER_SPLITS = 5
+
+DOCS_DIR = PROJECT_ROOT / "docs"
+FIGURES_DIR = DOCS_DIR / "figures"
+RESULTS_FILE = DOCS_DIR / "results.md"

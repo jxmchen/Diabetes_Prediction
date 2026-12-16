@@ -8,7 +8,7 @@ import sys
 import pandas as pd
 
 from . import checks, data, pipeline, screening
-from .config import OUTER_REPEATS
+from .config import FIGURES_DIR, OUTER_REPEATS, RESULTS_FILE
 
 
 def _fetch(_: argparse.Namespace) -> int:
@@ -126,6 +126,21 @@ def _robustness(args: argparse.Namespace) -> int:
     return 0
 
 
+def _report(args: argparse.Namespace) -> int:
+    from .report import figures, results
+
+    out = pipeline.results_path(args.repeats)
+    # Only the full run writes the committed report; others go next to their results.
+    full_run = args.repeats == OUTER_REPEATS
+    figures_dir = FIGURES_DIR if full_run else out / "report" / "figures"
+    results_file = RESULTS_FILE if full_run else out / "report" / "results.md"
+    results_file.parent.mkdir(parents=True, exist_ok=True)
+    for path in figures.draw_all(out, figures_dir, args.repeats):
+        print(path)
+    print(results.write(out, data.load(), results_file, args.repeats))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="diabetes", description=__doc__)
     sub = parser.add_subparsers(dest="stage", required=True)
@@ -152,6 +167,9 @@ def main(argv: list[str] | None = None) -> int:
     rob.add_argument("--repeats", type=int, default=OUTER_REPEATS, help="outer repeats")
     rob.add_argument("--jobs", type=int, default=-1, help="parallel jobs (-1: all cores)")
     rob.set_defaults(run=_robustness)
+    rep = sub.add_parser("report", help="charts and docs/results.md from the saved results")
+    rep.add_argument("--repeats", type=int, default=OUTER_REPEATS, help="which results to use")
+    rep.set_defaults(run=_report)
     args = parser.parse_args(argv)
     code: int = args.run(args)
     return code

@@ -169,8 +169,9 @@ def partial_dependence(
 def shapes(df: pd.DataFrame, params: pd.DataFrame) -> pd.DataFrame:
     """Effect shapes of glucose, BMI and age from spline_logit and from boosting.
 
-    Both are shown as partial dependence on the risk scale, so the two models
-    can be compared directly.
+    Both are saved as partial dependence on the risk scale and as centred
+    log-odds; the charts use the log-odds (for spline_logit, exactly its own
+    additive term), so the two models can be compared directly.
     """
     X, y = df[FEATURES], df[TARGET]
     frames = []
