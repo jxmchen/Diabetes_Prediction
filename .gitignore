@@ -12,3 +12,12 @@ __pycache__/
 *.class
 # Secrets
 .env
+
+## Python
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+## Data (downloaded and cached by `uv run diabetes fetch`)
+data/
