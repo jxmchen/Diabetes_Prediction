@@ -188,4 +188,10 @@ These are run for the preferred *full* model and for boosting. Each reports AUC 
 
 ## Deviations
 
-*None yet.*
+*No changes to the analysis so far.*
+
+Implementation note (not a change): scikit-learn 1.10 replaced logistic regression's `C` with `alpha = 1 / C`. The planned C grids are used as written, converted to alpha in code.
+
+Implementation note (not a change): glucose_logit standardizes glucose before the unpenalized fit. This only improves numerical conditioning; an unpenalized fit gives the same predictions either way.
+
+Implementation note (not a change): the inner out-of-fold probabilities used for the threshold come from the same inner folds that chose the hyperparameters, so they are very slightly optimistic. With grids this small the effect is negligible; the threshold's real performance is always measured on the outer test folds.

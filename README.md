@@ -10,6 +10,7 @@ You need [uv](https://docs.astral.sh/uv/).
 uv sync                  # Python 3.13 and the exact package versions
 uv run diabetes fetch    # download the data once (checksum-pinned)
 uv run diabetes check    # data checks
+uv run diabetes evaluate # nested cross-validation of every model (a few minutes)
 uv run pytest            # tests (offline)
 ```
 

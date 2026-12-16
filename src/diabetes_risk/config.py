@@ -45,3 +45,9 @@ FEATURE_SETS: dict[str, list[str]] = {
     "no_lab": [f for f in FEATURES if f not in ("glucose", "insulin")],
     "glucose_only": ["glucose"],
 }
+
+# Validation design (docs/analysis_plan.md, "Validation").
+SEED = 2026
+OUTER_SPLITS = 5
+OUTER_REPEATS = 10
+INNER_SPLITS = 5
