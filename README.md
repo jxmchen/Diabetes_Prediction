@@ -13,6 +13,8 @@ uv run diabetes check    # data checks
 uv run diabetes evaluate # nested cross-validation of every model (a few minutes)
 uv run diabetes compare  # planned comparisons and the preferred models
 uv run diabetes screen   # calibration, screening threshold, decision curve, age groups
+uv run diabetes effects  # odds ratios, effect shapes, permutation importance
+uv run diabetes robustness  # the seven robustness checks (about a minute)
 uv run pytest            # tests (offline)
 ```
 

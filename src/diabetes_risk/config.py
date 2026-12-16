@@ -44,6 +44,8 @@ FEATURE_SETS: dict[str, list[str]] = {
     "full": FEATURES,
     "no_lab": [f for f in FEATURES if f not in ("glucose", "insulin")],
     "glucose_only": ["glucose"],
+    # robustness check 5 only
+    "no_insulin_skin": [f for f in FEATURES if f not in ("insulin", "skin_fold")],
 }
 
 # Validation design (docs/analysis_plan.md, "Validation").

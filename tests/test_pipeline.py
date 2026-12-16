@@ -84,3 +84,26 @@ def test_screening_stage(tmp_path: Path) -> None:
             strict=True,
         )
     )
+
+
+def test_effects_and_robustness_stages(tmp_path: Path) -> None:
+    from .test_effects import plausible
+
+    df = plausible(300)
+    df.loc[0, "blood_pressure"] = 24
+    pipeline.run_evaluate(
+        ["logit", "boosting"], n_repeats=1, n_jobs=-1, results_dir=tmp_path, df=df
+    )
+    eff = pipeline.run_effects(1, tmp_path, df=df, n_boot=20)
+    out = pipeline.results_path(1, tmp_path)
+    for name in eff:
+        assert (out / name).exists()
+    assert set(eff[pipeline.SHAPES]["model"]) == {"boosting"}  # spline_logit wasn't run
+    table = pipeline.run_robustness(1, tmp_path, df=df)
+    assert len(table) == 14
+    rows = table.set_index(["model", "name"])
+    assert not rows.loc[("boosting", "iterative"), "applies"]
+    assert rows.loc[("logit", "in_range"), "rows"] == 299
+    # same rows -> compared pairwise with the main analysis; fewer rows -> not
+    assert pd.notna(rows.loc[("logit", "balanced"), "auc_diff"])
+    assert pd.isna(rows.loc[("logit", "in_range"), "auc_diff"])

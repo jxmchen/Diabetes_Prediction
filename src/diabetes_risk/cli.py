@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import sys
 
+import pandas as pd
+
 from . import checks, data, pipeline, screening
 from .config import OUTER_REPEATS
 
@@ -86,6 +88,44 @@ def _screen(args: argparse.Namespace) -> int:
     return 0
 
 
+def _effects(args: argparse.Namespace) -> int:
+    r = pipeline.run_effects(args.repeats, n_jobs=args.jobs)
+    print("odds ratios (logit on all rows, most often chosen penalty):")
+    for _, row in r[pipeline.ODDS_RATIOS].iterrows():
+        unit = "" if row["indicator"] else f" per {row['unit']:g}"
+        print(
+            f"  {row['term'] + unit:<28} {row['odds_ratio']:.2f}"
+            f" [{row['low']:.2f}, {row['high']:.2f}]"
+        )
+    print("\npermutation importance (drop in test-fold AUC):")
+    for _, row in r[pipeline.IMPORTANCE].iterrows():
+        print(
+            f"  {row['kind']:<6} {row['feature']:<18} {row['auc_drop']:+.3f}"
+            f" [{row['low']:+.3f}, {row['high']:+.3f}]"
+        )
+    return 0
+
+
+def _robustness(args: argparse.Namespace) -> int:
+    table = pipeline.run_robustness(args.repeats, n_jobs=args.jobs)
+    for _, row in table.iterrows():
+        head = f"  {row['model']:<9} {row['variant']}. {row['description']:<52}"
+        if not row["applies"]:
+            print(f"{head} n/a")
+            continue
+        diff = ""
+        if pd.notna(row.get("auc_diff")):
+            diff = (
+                f"  vs main {row['auc_diff']:+.3f}"
+                f" [{row['auc_diff_low']:+.3f}, {row['auc_diff_high']:+.3f}]"
+            )
+        print(
+            f"{head} n={row['rows']:<4} AUC {row['auc']:.3f} [{row['auc_low']:.3f},"
+            f" {row['auc_high']:.3f}]  Brier {row['brier']:.3f}{diff}"
+        )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="diabetes", description=__doc__)
     sub = parser.add_subparsers(dest="stage", required=True)
@@ -104,6 +144,14 @@ def main(argv: list[str] | None = None) -> int:
     scr = sub.add_parser("screen", help="calibration, screening threshold, decision curve, age")
     scr.add_argument("--repeats", type=int, default=OUTER_REPEATS, help="which results to use")
     scr.set_defaults(run=_screen)
+    eff = sub.add_parser("effects", help="odds ratios, effect shapes, permutation importance")
+    eff.add_argument("--repeats", type=int, default=OUTER_REPEATS, help="which results to use")
+    eff.add_argument("--jobs", type=int, default=-1, help="parallel jobs (-1: all cores)")
+    eff.set_defaults(run=_effects)
+    rob = sub.add_parser("robustness", help="the seven robustness checks (slow)")
+    rob.add_argument("--repeats", type=int, default=OUTER_REPEATS, help="outer repeats")
+    rob.add_argument("--jobs", type=int, default=-1, help="parallel jobs (-1: all cores)")
+    rob.set_defaults(run=_robustness)
     args = parser.parse_args(argv)
     code: int = args.run(args)
     return code

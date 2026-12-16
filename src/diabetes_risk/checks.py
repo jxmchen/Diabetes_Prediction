@@ -45,6 +45,14 @@ class Check:
         return not self.problems
 
 
+def out_of_range(df: pd.DataFrame) -> pd.Series:
+    """True for rows with any (non-missing) value outside its plausible range."""
+    mask = pd.Series(False, index=df.index)
+    for col, (lo, hi) in PLAUSIBLE.items():
+        mask |= df[col].notna() & ~df[col].between(lo, hi)
+    return mask
+
+
 def check_raw(raw: pd.DataFrame) -> list[Check]:
     """Checks on the table as stored, zeros still in place."""
     shape = Check("rows and classes")

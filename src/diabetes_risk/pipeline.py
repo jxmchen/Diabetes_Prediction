@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import compare, data, metrics, screening, stats
+from . import compare, data, effects, metrics, robustness, screening, stats
 from .config import OUTER_REPEATS, RESULTS_DIR
 from .models import MODELS, recalibrated
 from .validate import evaluate_cached, inner_cv
@@ -238,3 +238,119 @@ def run_screening(
     for name, frame in results.items():
         _save(frame, out / name)
     return results
+
+
+ODDS_RATIOS = "odds_ratios.parquet"
+SHAPES = "shapes.parquet"
+IMPORTANCE_FOLDS = "importance_folds.parquet"
+IMPORTANCE = "importance.parquet"
+ROBUSTNESS_FOLDS = "robustness_folds.parquet"
+ROBUSTNESS = "robustness.parquet"
+
+
+def run_effects(
+    n_repeats: int = OUTER_REPEATS,
+    results_dir: Path = RESULTS_DIR,
+    *,
+    df: pd.DataFrame | None = None,
+    n_jobs: int = -1,
+    n_boot: int = effects.BOOTSTRAP,
+) -> dict[str, pd.DataFrame]:
+    """Odds ratios, effect shapes and permutation importance; all saved."""
+    df = data.load() if df is None else df
+    out = results_path(n_repeats, results_dir)
+    folds = load_folds(n_repeats, results_dir)
+    params = pd.read_parquet(out / PARAMS)
+    full = compare.preferred(folds, "full").preferred
+    imp_folds = effects.importance_folds(df, params, full, "full", n_repeats, n_jobs=n_jobs)
+    results = {
+        ODDS_RATIOS: effects.odds_ratios(
+            df, effects.most_chosen(params, "logit", "full"), n_boot=n_boot, n_jobs=n_jobs
+        ),
+        SHAPES: effects.shapes(df, params),
+        IMPORTANCE_FOLDS: imp_folds,
+        IMPORTANCE: effects.importance(imp_folds),
+    }
+    for name, frame in results.items():
+        _save(frame, out / name)
+    return results
+
+
+def _robustness_row(
+    folds: pd.DataFrame, key: tuple[str, str], main: tuple[str, str]
+) -> dict[str, float]:
+    row: dict[str, float] = {}
+    order = ["repeat", "fold"]
+    mine = folds[(folds["model"] == key[0]) & (folds["feature_set"] == key[1])].sort_values(order)
+    base = folds[(folds["model"] == main[0]) & (folds["feature_set"] == main[1])].sort_values(order)
+    paired = mine["test_rows"].tolist() == base["test_rows"].tolist()
+    for metric in compare.PRIMARY:
+        own = stats.summarize(mine, metric).iloc[0]
+        row |= {metric: own["mean"], f"{metric}_low": own["low"], f"{metric}_high": own["high"]}
+        if paired and key != main:
+            iv = stats.paired_difference(folds, key, main, metric)
+            row |= {
+                f"{metric}_diff": iv.mean,
+                f"{metric}_diff_low": iv.low,
+                f"{metric}_diff_high": iv.high,
+            }
+    return row
+
+
+VARIANT_2 = robustness.VARIANTS[1]
+
+
+def run_robustness(
+    n_repeats: int = OUTER_REPEATS,
+    results_dir: Path = RESULTS_DIR,
+    *,
+    df: pd.DataFrame | None = None,
+    n_jobs: int = -1,
+) -> pd.DataFrame:
+    """The seven robustness variants for the preferred full model and boosting."""
+    df = data.load() if df is None else df
+    out = results_path(n_repeats, results_dir)
+    main_folds = load_folds(n_repeats, results_dir)
+    full = compare.preferred(main_folds, "full").preferred
+    models = list(dict.fromkeys([full, "boosting"]))
+    frames, rows = [], []
+    for model in models:
+        main = main_folds[(main_folds["model"] == model) & (main_folds["feature_set"] == "full")]
+        frames.append(main.assign(model=f"{model}~main"))
+        for v in robustness.VARIANTS[1:]:
+            spec = robustness.variant_spec(MODELS[model], v)
+            if spec is None:
+                continue
+            preds, _ = evaluate_cached(
+                spec,
+                v.feature_set,
+                robustness.variant_data(df, v),
+                n_repeats=n_repeats,
+                n_jobs=n_jobs,
+                inner_oof=False,
+                cache_dir=results_dir / "cv",
+            )
+            frames.append(metrics.per_fold(preds))
+    folds = pd.concat(frames, ignore_index=True)
+    for model in models:
+        main_key = (f"{model}~main", "full")
+        for v in robustness.VARIANTS:
+            key = (f"{model}~{v.name}", v.feature_set)
+            present = ((folds["model"] == key[0]) & (folds["feature_set"] == key[1])).any()
+            base = {
+                "model": model,
+                "variant": v.number,
+                "name": v.name,
+                "description": (
+                    "main analysis (missing values handled natively)"
+                    if v.number == 1 and robustness.variant_spec(MODELS[model], VARIANT_2) is None
+                    else v.description
+                ),
+                "rows": len(robustness.variant_data(df, v)),
+                "applies": bool(present),
+            }
+            rows.append(base | (_robustness_row(folds, key, main_key) if present else {}))
+    table = pd.DataFrame(rows)
+    _save(folds, out / ROBUSTNESS_FOLDS)
+    _save(table, out / ROBUSTNESS)
+    return table
