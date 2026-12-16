@@ -12,6 +12,7 @@ uv run diabetes fetch    # download the data once (checksum-pinned)
 uv run diabetes check    # data checks
 uv run diabetes evaluate # nested cross-validation of every model (a few minutes)
 uv run diabetes compare  # planned comparisons and the preferred models
+uv run diabetes screen   # calibration, screening threshold, decision curve, age groups
 uv run pytest            # tests (offline)
 ```
 

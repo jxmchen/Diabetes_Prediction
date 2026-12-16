@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import compare, data, metrics, stats
+from . import compare, data, metrics, screening, stats
 from .config import OUTER_REPEATS, RESULTS_DIR
 from .models import MODELS, recalibrated
 from .validate import evaluate_cached, inner_cv
@@ -175,3 +175,66 @@ def run_compare(
     }
     (out / CHOICES).write_text(json.dumps(payload, indent=2) + "\n")
     return table, choices, recal
+
+
+RELIABILITY = "reliability.parquet"
+SCREENING_FOLDS = "screening_folds.parquet"
+SCREENING = "screening.parquet"
+DECISION_CURVE = "decision_curve.parquet"
+SUBGROUPS = "subgroups.parquet"
+SCREENING_METRICS = ["sensitivity", "specificity", "ppv", "npv", "flagged", "tests_per_case"]
+
+
+def run_screening(
+    n_repeats: int = OUTER_REPEATS,
+    results_dir: Path = RESULTS_DIR,
+    *,
+    df: pd.DataFrame | None = None,
+    screened: list[tuple[str, str]] | None = None,
+) -> dict[str, pd.DataFrame]:
+    """Calibration curves, the screening threshold, decision curves and age subgroups.
+
+    The preferred models are recomputed from the saved per-fold results,
+    so this never relies on a stale choices file.
+    """
+    df = data.load() if df is None else df
+    out = results_path(n_repeats, results_dir)
+    folds = load_folds(n_repeats, results_dir)
+    preds = pd.read_parquet(out / PREDICTIONS)
+    full = compare.preferred(folds, "full").preferred
+    has_no_lab = (folds["feature_set"] == "no_lab").any()
+    no_lab = compare.preferred(folds, "no_lab").preferred if has_no_lab else full
+    # Default: both preferred models, and glucose alone as a reference.
+    if screened is None:
+        screened = [(full, "full"), (no_lab, "no_lab"), compare.GLUCOSE]
+    present = set(zip(folds["model"], folds["feature_set"], strict=True))
+    screened = [x for x in screened if x in present]
+    calibrated = sorted(
+        {(m, fs) for m, fs in zip(folds["model"], folds["feature_set"], strict=True)}
+        - {("prevalence", "full")}
+    )
+
+    reliability = pd.concat(
+        [screening.reliability(preds, m, fs) for m, fs in calibrated], ignore_index=True
+    )
+    threshold_folds = pd.concat(
+        [screening.screening_folds(preds, m, fs) for m, fs in screened], ignore_index=True
+    )
+    summary = pd.concat(
+        [stats.summarize(threshold_folds, metric) for metric in ["threshold", *SCREENING_METRICS]],
+        ignore_index=True,
+    )
+    curve = pd.concat(
+        [screening.decision_curve(preds, m, fs) for m, fs in screened], ignore_index=True
+    )
+    groups = screening.subgroups(preds, df, full, "full")
+    results = {
+        RELIABILITY: reliability,
+        SCREENING_FOLDS: threshold_folds,
+        SCREENING: summary,
+        DECISION_CURVE: curve,
+        SUBGROUPS: groups,
+    }
+    for name, frame in results.items():
+        _save(frame, out / name)
+    return results

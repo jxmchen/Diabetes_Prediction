@@ -202,3 +202,13 @@ Implementation notes on the decision rules (not changes; they resolve details th
 - "Most calibrated" (the fallback) means the mean calibration slope closest to 1.
 - A tie in mean AUC goes to the simpler model.
 - The prevalence model is included in the comparison with glucose alone, as a floor.
+
+Extras beyond the plan, reported but not used in any decision:
+- Glucose alone is screened and given a decision curve alongside the two preferred models, as a reference point.
+- Reliability curves are drawn for every model, not only the preferred ones.
+- The chosen screening threshold is itself summarized with a corrected interval.
+
+Implementation notes on screening and subgroups:
+- Tests per case is the mean of each fold's 1/PPV (1.79 here; 1/mean PPV is 1.785).
+- Subgroup AUCs use each person's out-of-fold prediction averaged over the 10 repeats, as planned. The average acts as a small ensemble, so these AUCs run about 0.002–0.004 above the per-repeat mean; the observed-minus-predicted gap is unaffected. The bootstrap treats the predictions as fixed, so it leaves out refitting variation (small here: SD 0.002–0.005 across repeats).
+- An AUC resample with only one outcome class is skipped; the number of usable resamples is recorded, and the run stops if more than 5% are lost.
