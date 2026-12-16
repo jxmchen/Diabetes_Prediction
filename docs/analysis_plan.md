@@ -195,3 +195,10 @@ Implementation note (not a change): scikit-learn 1.10 replaced logistic regressi
 Implementation note (not a change): glucose_logit standardizes glucose before the unpenalized fit. This only improves numerical conditioning; an unpenalized fit gives the same predictions either way.
 
 Implementation note (not a change): the inner out-of-fold probabilities used for the threshold come from the same inner folds that chose the hyperparameters, so they are very slightly optimistic. With grids this small the effect is negligible; the threshold's real performance is always measured on the outer test folds.
+
+Implementation notes on the decision rules (not changes; they resolve details the plan left open):
+- "Flexible models" for the recalibration check means every model beyond plain logistic regression: spline_logit, boosting, forest and svm.
+- "Not worse than the best" uses each pair's unadjusted 95% interval, as the rule states. Holm-adjusted p-values are reported for the 10 pairs but don't enter the rule.
+- "Most calibrated" (the fallback) means the mean calibration slope closest to 1.
+- A tie in mean AUC goes to the simpler model.
+- The prevalence model is included in the comparison with glucose alone, as a floor.

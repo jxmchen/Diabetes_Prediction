@@ -26,3 +26,27 @@ def test_runs_keep_other_models_and_other_repeat_counts(tmp_path: Path) -> None:
     assert len(one) == len(folds)
     two = pd.read_parquet(pipeline.results_path(2, tmp_path) / pipeline.FOLD_METRICS)
     assert set(two["model"]) == {"logit"}
+
+
+def test_compare_stage_and_recalibrated_rows(tmp_path: Path) -> None:
+    df = toy()
+    models = ["prevalence", "glucose_logit", "logit", "spline_logit"]
+    pipeline.run_evaluate(models, n_repeats=1, n_jobs=1, results_dir=tmp_path, df=df)
+    table, choices, _ = pipeline.run_compare(1, tmp_path, n_jobs=1, df=df)
+    assert {"vs glucose alone", "pairwise, full", "no-lab vs full"} <= set(table["comparison"])
+    assert choices["full"].preferred in {"logit", "spline_logit"}
+    out = pipeline.results_path(1, tmp_path)
+    assert (out / pipeline.CHOICES).exists()
+    assert (out / pipeline.PARAM_CHOICES).exists()
+
+    folds = pipeline.run_recalibration(
+        [("spline_logit", "full")], n_repeats=1, n_jobs=1, results_dir=tmp_path, df=df
+    )
+    recal = folds[folds["model"] == "spline_logit_recal"]
+    assert len(recal) == 5
+    assert (
+        recal["test_rows"].tolist()
+        == folds.loc[
+            (folds["model"] == "spline_logit") & (folds["feature_set"] == "full"), "test_rows"
+        ].tolist()
+    )

@@ -8,14 +8,16 @@ keeps the others.
 
 from __future__ import annotations
 
+import json
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pandas as pd
 
-from . import data, metrics, stats
+from . import compare, data, metrics, stats
 from .config import OUTER_REPEATS, RESULTS_DIR
-from .models import MODELS
-from .validate import evaluate_cached
+from .models import MODELS, recalibrated
+from .validate import evaluate_cached, inner_cv
 
 PREDICTIONS = "predictions.parquet"
 PARAMS = "params.parquet"
@@ -82,3 +84,94 @@ def run_evaluate(
 
 def summary(folds: pd.DataFrame, metric_names: list[str]) -> pd.DataFrame:
     return pd.concat([stats.summarize(folds, m) for m in metric_names], ignore_index=True)
+
+
+COMPARISONS = "comparisons.parquet"
+CHOICES = "choices.json"
+
+
+def load_folds(n_repeats: int = OUTER_REPEATS, results_dir: Path = RESULTS_DIR) -> pd.DataFrame:
+    path = results_path(n_repeats, results_dir) / FOLD_METRICS
+    if not path.exists():
+        raise FileNotFoundError(f"{path} not found: run `uv run diabetes evaluate` first")
+    return pd.read_parquet(path)
+
+
+PARAM_CHOICES = "param_choices.parquet"
+
+
+def run_recalibration(
+    flagged: list[tuple[str, str]],
+    *,
+    n_repeats: int = OUTER_REPEATS,
+    n_jobs: int = -1,
+    results_dir: Path = RESULTS_DIR,
+    df: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Adds a sigmoid-recalibrated version of each flagged (model, feature set).
+
+    Saved next to the originals; never used as a candidate for the preferred
+    model. Returns the updated per-fold metrics.
+    """
+    folds = load_folds(n_repeats, results_dir)
+    if not flagged:
+        return folds
+    df = data.load() if df is None else df
+    preds, params = [], []
+    for model, fs in flagged:
+        spec = replace(recalibrated(MODELS[model], inner_cv()), feature_sets=(fs,))
+        p, q = evaluate_cached(
+            spec, fs, df, n_repeats=n_repeats, n_jobs=n_jobs, cache_dir=results_dir / "cv"
+        )
+        preds.append(p)
+        params.append(q)
+    out = results_path(n_repeats, results_dir)
+    new_preds = pd.concat(preds, ignore_index=True)
+    _save(_merge(out / PREDICTIONS, new_preds), out / PREDICTIONS)
+    _save(_merge(out / PARAMS, pd.concat(params, ignore_index=True)), out / PARAMS)
+    folds = _merge(out / FOLD_METRICS, metrics.per_fold(new_preds))
+    _save(folds, out / FOLD_METRICS)
+    return folds
+
+
+def run_compare(
+    n_repeats: int = OUTER_REPEATS,
+    results_dir: Path = RESULTS_DIR,
+    *,
+    n_jobs: int = -1,
+    df: pd.DataFrame | None = None,
+) -> tuple[pd.DataFrame, dict[str, compare.Choice], list[tuple[str, str]]]:
+    """The planned comparisons, preferred models and recalibration; all saved."""
+    folds = load_folds(n_repeats, results_dir)
+    choices = {fs: compare.preferred(folds, fs) for fs in ("full", "no_lab")}
+    recal = compare.needs_recalibration(folds)
+    folds = run_recalibration(
+        recal, n_repeats=n_repeats, n_jobs=n_jobs, results_dir=results_dir, df=df
+    )
+    tables = [
+        compare.versus_glucose(folds).assign(comparison="vs glucose alone"),
+        compare.pairwise(folds, "full").assign(comparison="pairwise, full"),
+        compare.no_lab_vs_full(folds, choices["full"], choices["no_lab"]).assign(
+            comparison="no-lab vs full"
+        ),
+    ]
+    for model, fs in recal:
+        a, b = (f"{model}_recal", fs), (model, fs)
+        tables.append(
+            pd.DataFrame(
+                [
+                    compare.row(a, b, m, stats.paired_difference(folds, a, b, m))
+                    for m in [*compare.PRIMARY, "cal_slope"]
+                ]
+            ).assign(comparison="recalibrated vs original")
+        )
+    table = pd.concat(tables, ignore_index=True)
+    out = results_path(n_repeats, results_dir)
+    _save(table, out / COMPARISONS)
+    _save(compare.chosen_params(pd.read_parquet(out / PARAMS)), out / PARAM_CHOICES)
+    payload = {
+        "choices": {fs: asdict(c) for fs, c in choices.items()},
+        "needs_recalibration": [list(x) for x in recal],
+    }
+    (out / CHOICES).write_text(json.dumps(payload, indent=2) + "\n")
+    return table, choices, recal

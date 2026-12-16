@@ -11,7 +11,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 
 from diabetes_risk import validate
-from diabetes_risk.config import DATA_FILE, FEATURES, RAW_DIR, TARGET
+from diabetes_risk.config import DATA_FILE, FEATURE_SETS, FEATURES, RAW_DIR, TARGET
 from diabetes_risk.models import MODELS, ModelSpec, impute
 
 
@@ -155,3 +155,32 @@ def test_glucose_baseline_on_real_data() -> None:
     )
     auc = metrics.per_fold(preds)["auc"].mean()
     assert 0.74 < auc < 0.84  # glucose alone: about 0.79
+
+
+@pytest.mark.parametrize("name", list(MODELS))
+def test_every_model_is_seeded_and_deterministic(name: str) -> None:
+    spec = MODELS[name]
+    fs = spec.feature_sets[0]
+    estimator = spec.build(FEATURE_SETS[fs])
+    seeds = {k: v for k, v in estimator.get_params(deep=True).items() if k.endswith("random_state")}
+    assert all(v is not None for v in seeds.values()), seeds
+    df = toy(200)
+    small = ModelSpec(
+        spec.name, spec.build, {k: v[:1] for k, v in spec.grid.items()}, spec.feature_sets
+    )
+    a, _ = validate.evaluate(small, fs, df, n_repeats=1, n_jobs=1)
+    b, _ = validate.evaluate(small, fs, df, n_repeats=1, n_jobs=1)
+    pd.testing.assert_frame_equal(a, b)
+    assert a["p"].between(0, 1).all()
+
+
+@pytest.mark.parametrize("fs", ["full", "no_lab"])
+def test_spline_model_handles_missing_values_and_both_feature_sets(fs: str) -> None:
+    df = toy()
+    df.loc[df.sample(frac=0.1, random_state=2).index, "bmi"] = np.nan
+    split = validate.outer_splits(df[TARGET], n_repeats=1)[0]
+    preds, params = validate.fit_split(
+        MODELS["spline_logit"], df[FEATURE_SETS[fs]], df[TARGET], split
+    )
+    assert preds["p"].notna().all()
+    assert "splines__spline__n_knots" in params

@@ -38,6 +38,24 @@ def _evaluate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _compare(args: argparse.Namespace) -> int:
+    table, choices, recal = pipeline.run_compare(args.repeats)
+    for name, g in table.groupby("comparison", sort=False):
+        print(f"\n{name}")
+        for _, r in g.iterrows():
+            holm = f"  p_holm {r['p_holm']:.3f}" if r.get("p_holm") == r.get("p_holm") else ""
+            print(
+                f"  {r['a']}/{r['a_set']} - {r['b']}/{r['b_set']}  {r['metric']:<5}"
+                f" {r['diff']:+.4f} [{r['low']:+.4f}, {r['high']:+.4f}]  p {r['p']:.3f}{holm}"
+            )
+    print()
+    for fs, c in choices.items():
+        print(f"preferred ({fs}): {c.preferred}; best AUC {c.best_auc}; candidates {c.candidates}")
+        print(f"  {c.reason}")
+    print(f"needs recalibration: {recal or 'none'}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="diabetes", description=__doc__)
     sub = parser.add_subparsers(dest="stage", required=True)
@@ -50,6 +68,9 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_argument("--repeats", type=int, default=OUTER_REPEATS, help="outer CV repeats")
     ev.add_argument("--jobs", type=int, default=-1, help="parallel jobs (-1: all cores)")
     ev.set_defaults(run=_evaluate)
+    cmp = sub.add_parser("compare", help="planned comparisons and the preferred models")
+    cmp.add_argument("--repeats", type=int, default=OUTER_REPEATS, help="which results to use")
+    cmp.set_defaults(run=_compare)
     args = parser.parse_args(argv)
     code: int = args.run(args)
     return code
