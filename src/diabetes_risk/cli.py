@@ -141,6 +141,18 @@ def _report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _all(args: argparse.Namespace) -> int:
+    """Every stage in order, so the full analysis runs from one command."""
+    stages = [_fetch, _check, _evaluate, _compare, _screen, _effects, _robustness, _report]
+    for stage in stages:
+        print(f"\n== {stage.__name__.lstrip('_')} ==")
+        stage_args = argparse.Namespace(repeats=args.repeats, jobs=args.jobs, models=None)
+        code = stage(stage_args)
+        if code:
+            return code
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="diabetes", description=__doc__)
     sub = parser.add_subparsers(dest="stage", required=True)
@@ -170,6 +182,10 @@ def main(argv: list[str] | None = None) -> int:
     rep = sub.add_parser("report", help="charts and docs/results.md from the saved results")
     rep.add_argument("--repeats", type=int, default=OUTER_REPEATS, help="which results to use")
     rep.set_defaults(run=_report)
+    every = sub.add_parser("all", help="every stage in order, from fetch to report")
+    every.add_argument("--repeats", type=int, default=OUTER_REPEATS, help="outer CV repeats")
+    every.add_argument("--jobs", type=int, default=-1, help="parallel jobs (-1: all cores)")
+    every.set_defaults(run=_all)
     args = parser.parse_args(argv)
     code: int = args.run(args)
     return code

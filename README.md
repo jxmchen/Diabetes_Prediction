@@ -163,7 +163,7 @@ Each check reruns the whole nested cross-validation with one thing changed. "vs 
 
 ## Reproduce
 
-You need [uv](https://docs.astral.sh/uv/).
+You need [uv](https://docs.astral.sh/uv/). `uv run diabetes all` runs every stage below in order (about 5 minutes on 10 cores); each stage can also run on its own:
 
 ```bash
 uv sync                     # Python 3.13 and the exact package versions
@@ -179,6 +179,8 @@ uv run pytest               # tests (offline)
 ```
 
 Results are cached under `data/` (not in git). A rerun reuses them unless the data, a model's settings or the code changes.
+
+CI runs formatting, lint, strict types and the tests, then the tests that need the real data and the whole pipeline with 2 repeats instead of 10 (`uv run diabetes all --repeats 2`). That job needs openml.org to be reachable. Runs other than the full one write their report under `data/`, so they never overwrite `docs/`.
 
 ## Data source
 
